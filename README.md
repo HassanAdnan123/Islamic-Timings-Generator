@@ -10,7 +10,7 @@ No more photographing calendars. Just open, pick your city, choose a sky, and do
 - **Shafi'i or Hanafi Asr** - Show either time, or both side by side
 - **Week, 2 weeks or Month** - Including ranges that cross into a new month or year
 - **Generated skies** - Every background is generated: pick a time of day or any colour, and make as many as you like
-- **5 Patterns** - Stars, hexagons, girih, petals or arches, or none
+- **Patterns** - Stars, arches or none
 - **4 Sizes** - Phone 1080x2400, Full HD 1920x1080, 2K 2560x1440, MacBook 2880x1800
 - **Timetable position** - Left, centre or right on desktop wallpapers, to stay clear of icons
 - **12hr / 24hr Format**
