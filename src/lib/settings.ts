@@ -1,4 +1,5 @@
 import { FORMATS } from "./formats";
+import { PATTERNS, type PatternId } from "./patterns";
 import { MOODS, randomSky, type SkySpec } from "./sky";
 import type { AsrSchool, FormatId, Period, TablePosition } from "./types";
 
@@ -11,7 +12,7 @@ export interface Settings {
   positions: Partial<Record<FormatId, TablePosition>>;
   use24hr: boolean;
   highlightToday: boolean;
-  pattern: boolean;
+  pattern: PatternId;
   sky: SkySpec;
   recent: SkySpec[];
 }
@@ -31,7 +32,7 @@ function defaults(): Settings {
     positions: {},
     use24hr: true,
     highlightToday: false,
-    pattern: true,
+    pattern: "stars",
     sky: maghrib,
     recent,
   };
@@ -48,6 +49,9 @@ export function loadSettings(): Settings {
       merged.sky = base.sky;
       merged.recent = base.recent;
     }
+    // Earlier versions saved the pattern as on or off
+    if ((saved.pattern as unknown) === false) merged.pattern = "none";
+    else if (!PATTERNS.some((p) => p.id === merged.pattern)) merged.pattern = base.pattern;
     if (!FORMATS.some((f) => f.id === merged.format)) merged.format = base.format;
     return merged;
   } catch {

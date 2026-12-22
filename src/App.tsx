@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Segmented, Switch } from "./components/Controls";
 import { ChevronLeft, ChevronRight, Download, Star } from "./components/Icons";
 import LocationPicker from "./components/LocationPicker";
+import PatternPicker from "./components/PatternPicker";
 import Preview from "./components/Preview";
 import SkyPicker from "./components/SkyPicker";
 import { usePrayerTimes } from "./hooks/usePrayerTimes";
@@ -210,12 +211,8 @@ export default function App() {
             onGenerate={generate}
             onPick={(value) => update({ sky: value })}
           />
+          <PatternPicker value={pattern} onChange={(value) => update({ pattern: value })} />
           <div className="switches">
-            <Switch
-              label="Star lattice"
-              checked={pattern}
-              onChange={(value) => update({ pattern: value })}
-            />
             <Switch
               label="24-hour time"
               checked={use24hr}

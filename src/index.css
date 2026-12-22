@@ -255,6 +255,27 @@ button { cursor: pointer; }
 .recent button:hover { transform: translateY(-2px); }
 .recent button[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
 
+.patterns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pattern { position: relative; cursor: pointer; }
+.pattern input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.pattern span {
+  display: block;
+  overflow: hidden;
+  border-radius: var(--radius);
+  box-shadow: 0 0 0 1px var(--line);
+  color: var(--muted);
+  font-size: var(--t-sm);
+  font-weight: 500;
+  line-height: 30px;
+  text-align: center;
+  transition: box-shadow 0.2s var(--ease), color 0.2s var(--ease);
+}
+.pattern svg { display: block; width: 100%; height: 56px; background: var(--well); }
+.pattern:hover span { box-shadow: 0 0 0 1px var(--control); color: var(--ink); }
+.pattern input:checked + span { box-shadow: 0 0 0 2px var(--accent); color: var(--ink); font-weight: 600; }
+.pattern input:checked + span svg { color: var(--accent); }
+.pattern input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 4px; }
+
 .switches { border-top: 1px solid var(--line); }
 .switch {
   display: flex;

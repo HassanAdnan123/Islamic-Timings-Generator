@@ -164,7 +164,7 @@ export function createSky({ mood, seed }: SkySpec): Sky {
       inner: css(glowRgb, glowAlpha),
       outer: css(glowRgb, 0),
     },
-    pattern: css(lchToRgb([dark ? 0.9 : 0.99, 0.03, light[2]]), dark ? 0.2 : 0.42),
+    pattern: css(lchToRgb([dark ? 0.9 : 0.99, 0.03, light[2]]), dark ? 0.32 : 0.5),
     panel: css(surface, alpha),
     text: css(text),
     muted: css(muted),

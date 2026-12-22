@@ -1,5 +1,6 @@
 import type { AsrSchool, PrayerTime, TablePosition, Timetable } from "./types";
 import type { Format } from "./formats";
+import { PATTERNS, type Pattern, type PatternId } from "./patterns";
 import type { Sky } from "./sky";
 import { dateKey, formatRange, formatShortDate, formatTime, parseDateKey } from "./dates";
 
@@ -15,7 +16,7 @@ export interface RenderOptions {
   school: AsrSchool;
   use24hr: boolean;
   highlightToday: boolean;
-  pattern: boolean;
+  pattern: PatternId;
   position: TablePosition;
 }
 
@@ -40,7 +41,8 @@ export function renderWallpaper(
   const h = format.height / scale;
 
   drawSky(ctx, sky, w, h);
-  if (options.pattern) drawLattice(ctx, sky, format, options.position, w, h, scale);
+  const pattern = PATTERNS.find((p) => p.id === options.pattern);
+  if (pattern?.path) drawPattern(ctx, pattern, sky, format, options.position, w, h, scale);
   drawTimetable(ctx, timetable, sky, format, options, w, h);
 }
 
@@ -83,10 +85,10 @@ function grainTile(): HTMLCanvasElement {
   return grain;
 }
 
-// Star-and-cross tiling: eight-pointed stars touching at their tips, leaving crosses between.
-// It fades out toward the timetable so it never competes with the numbers.
-function drawLattice(
+// The pattern fades out toward the timetable so it never competes with the numbers.
+function drawPattern(
   ctx: Ctx,
+  pattern: Pattern,
   sky: Sky,
   format: Format,
   position: TablePosition,
@@ -100,27 +102,21 @@ function drawLattice(
   const p = layer.getContext("2d")!;
   p.scale(scale, scale);
 
-  const cell = format.desktop ? 160 : 180;
-  const outer = cell / 2;
-  const inner = outer * (Math.cos(Math.PI / 4) / Math.cos(Math.PI / 8));
-  p.beginPath();
-  for (let cy = 0; cy <= h + cell; cy += cell) {
-    for (let cx = w / 2 - Math.ceil(w / 2 / cell) * cell; cx <= w + cell; cx += cell) {
-      for (let i = 0; i < 16; i++) {
-        const angle = (i * Math.PI) / 8;
-        const r = i % 2 === 0 ? outer : inner;
-        const x = cx + Math.cos(angle) * r;
-        const y = cy + Math.sin(angle) * r;
-        if (i === 0) p.moveTo(x, y);
-        else p.lineTo(x, y);
-      }
-      p.closePath();
+  // One combined path, so lines shared by neighbouring tiles aren't drawn twice as bright
+  const size = (format.desktop ? 160 : 180) / 100;
+  const tileW = pattern.width * size;
+  const tileH = pattern.height * size;
+  const tile = new Path2D(pattern.path);
+  const tiling = new Path2D();
+  for (let y = -tileH / 2; y < h; y += tileH) {
+    for (let x = w / 2 - Math.ceil(w / 2 / tileW + 0.5) * tileW + tileW / 2; x < w; x += tileW) {
+      tiling.addPath(tile, new DOMMatrix([size, 0, 0, size, x, y]));
     }
   }
   p.strokeStyle = sky.pattern;
-  p.lineWidth = format.desktop ? 1.25 : 2;
+  p.lineWidth = format.desktop ? 1.5 : 2;
   p.lineJoin = "round";
-  p.stroke();
+  p.stroke(tiling);
 
   const fade = !format.desktop
     ? p.createLinearGradient(0, 0, 0, h * 0.46)
