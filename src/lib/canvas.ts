@@ -203,20 +203,24 @@ function drawTimetable(
   const colX = (i: number) => left + dayW + colW * (i + 0.5);
   ctx.textBaseline = "middle";
 
-  // Title row: what this is, then the dates and the place the times belong to
+  // Title row: the dates lead, a small label sits in the centre, the place is on the right
   const titleY = y + t.pad * 0.5 + t.title / 2;
-  const heading = "Prayer Times";
-  ctx.font = font(700, t.headSize * 1.45);
+  const middle = (left + right) / 2;
+  ctx.font = font(600, t.headSize * 1.3);
   ctx.fillStyle = sky.text;
   ctx.textAlign = "left";
-  ctx.fillText(heading, left, titleY);
-  const room = right - left - ctx.measureText(heading).width - t.pad;
-  const dates = `${formatRange(timetable)}  ·  `;
-  ctx.font = font(500, t.headSize * 1.1);
+  ctx.fillText(formatRange(timetable), left, titleY);
+
+  const label = "Prayer Times";
+  ctx.font = font(500, t.headSize * 0.88);
   ctx.fillStyle = sky.muted;
+  ctx.textAlign = "center";
+  ctx.fillText(label, middle, titleY);
+  const labelEnd = middle + ctx.measureText(label).width / 2;
+
+  ctx.font = font(500, t.headSize * 1.1);
   ctx.textAlign = "right";
-  const place = ellipsis(ctx, timetable.city, room - ctx.measureText(dates).width);
-  ctx.fillText(dates + place, right, titleY);
+  ctx.fillText(ellipsis(ctx, timetable.city, right - labelEnd - t.pad), right, titleY);
 
   // Column heads. In 12-hour time the note says AM or PM for the whole column when that holds.
   const headY = y + t.pad * 0.5 + t.title + t.head * 0.42;

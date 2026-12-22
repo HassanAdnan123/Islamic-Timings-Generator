@@ -50,8 +50,7 @@ export function formatRange({ start, end }: DateRange): string {
   if (start.getMonth() === end.getMonth()) {
     return `${start.getDate()} – ${formatShortDate(end)} ${year}`;
   }
-  const startYear = start.getFullYear() === year ? "" : ` ${start.getFullYear()}`;
-  return `${formatShortDate(start)}${startYear} – ${formatShortDate(end)} ${year}`;
+  return `${formatShortDate(start)} – ${formatShortDate(end)} ${year}`;
 }
 
 // Every calendar month a range touches. A week can straddle two months or two years.
