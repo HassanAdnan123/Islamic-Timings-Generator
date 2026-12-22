@@ -203,18 +203,20 @@ function drawTimetable(
   const colX = (i: number) => left + dayW + colW * (i + 0.5);
   ctx.textBaseline = "middle";
 
-  // Title row: the dates and the place these times belong to
+  // Title row: what this is, then the dates and the place the times belong to
   const titleY = y + t.pad * 0.5 + t.title / 2;
-  ctx.font = font(600, t.headSize * 1.3);
+  const heading = "Prayer Times";
+  ctx.font = font(700, t.headSize * 1.45);
   ctx.fillStyle = sky.text;
   ctx.textAlign = "left";
-  const title = formatRange(timetable);
-  ctx.fillText(title, left, titleY);
-  const room = right - left - ctx.measureText(title).width - t.pad;
+  ctx.fillText(heading, left, titleY);
+  const room = right - left - ctx.measureText(heading).width - t.pad;
+  const dates = `${formatRange(timetable)}  ·  `;
   ctx.font = font(500, t.headSize * 1.1);
   ctx.fillStyle = sky.muted;
   ctx.textAlign = "right";
-  ctx.fillText(ellipsis(ctx, timetable.city, room), right, titleY);
+  const place = ellipsis(ctx, timetable.city, room - ctx.measureText(dates).width);
+  ctx.fillText(dates + place, right, titleY);
 
   // Column heads. In 12-hour time the note says AM or PM for the whole column when that holds.
   const headY = y + t.pad * 0.5 + t.title + t.head * 0.42;
