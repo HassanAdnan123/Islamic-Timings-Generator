@@ -1,19 +1,20 @@
 # Islamic Prayer Times Wallpaper Generator
 
-**Bismillah** - Generate beautiful lockscreen wallpapers with accurate weekly prayer times.
+**Bismillah** - Generate wallpapers with accurate prayer times for your phone, Mac or PC.
 
-No more photographing calendars. Just open, pick your city, choose a theme, and download.
+No more photographing calendars. Just open, pick your city, choose a sky, and download.
 
 ## Features
 
 - **6 Prayer Times** - Fajr, Sunrise, Dhuhr, Asr, Maghrib, Isha
-- **10 Themes** - Islamic dark/light, modern gradients, and a shuffle button for endless variants
-- **Weekly / Bi-weekly Views** - Toggle between 7 or 14 day layouts
-- **12hr / 24hr Format** - Clean AM/PM group separators in 12hr mode
-- **Offline First** - Full year cached in IndexedDB, works without internet
-- **Any City** - Configurable location with popular city presets
-- **PWA Ready** - Install on your phone, use like a native app
-- **1080x1920 PNG** - Pixel-perfect for phone lockscreens
+- **Shafi'i or Hanafi Asr** - Show either time, or both side by side
+- **Week, 2 weeks or Month** - Including ranges that cross into a new month or year
+- **Generated skies** - Every background is generated: pick a time of day or any colour, and make as many as you like
+- **4 Sizes** - Phone 1080x2400, Full HD 1920x1080, 2K 2560x1440, MacBook 2880x1800
+- **Timetable position** - Left, centre or right on desktop wallpapers, to stay clear of icons
+- **12hr / 24hr Format**
+- **Offline First** - The year is saved in IndexedDB as you use it
+- **Any City** - Popular presets, or type your own
 
 ## Quick Start
 

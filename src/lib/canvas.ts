@@ -1,376 +1,309 @@
-import type { Theme, CanvasGradientConfig, WeekData } from "./types";
-import { parseDate, isSameDay, formatShortDate } from "./utils";
+import type { AsrSchool, PrayerTime, TablePosition, Timetable } from "./types";
+import type { Format } from "./formats";
+import type { Sky } from "./sky";
+import { dateKey, formatRange, formatShortDate, formatTime, parseDateKey } from "./dates";
 
-const W = 1080;
-const H = 2400;
-const FONT = "Inter, system-ui, sans-serif";
+const FAMILY = '"Schibsted Grotesk Variable", system-ui, sans-serif';
+const font = (weight: number, size: number) => `${weight} ${size}px ${FAMILY}`;
 
-function createGradient(
-  ctx: CanvasRenderingContext2D,
-  config: CanvasGradientConfig
-): CanvasGradient {
-  const angleRad = (config.angle * Math.PI) / 180;
-  const cx = W / 2;
-  const cy = H / 2;
-  const len = Math.max(W, H);
-  const x1 = cx - Math.sin(angleRad) * len;
-  const y1 = cy - Math.cos(angleRad) * len;
-  const x2 = cx + Math.sin(angleRad) * len;
-  const y2 = cy + Math.cos(angleRad) * len;
-
-  const grad = ctx.createLinearGradient(x1, y1, x2, y2);
-  config.stops.forEach((s) => grad.addColorStop(s.offset, s.color));
-  return grad;
-}
-
-function roundRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number
-) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + w - r, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-  ctx.lineTo(x + w, y + h - r);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  ctx.lineTo(x + r, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
-  ctx.closePath();
-}
+// Canvas text never waits for web fonts by itself
+export const fontsReady = Promise.all(
+  [400, 500, 600, 700].map((w) => document.fonts.load(font(w, 20), "0123456789 Fajr"))
+).catch(() => undefined);
 
 export interface RenderOptions {
-  highlightToday?: boolean;
-  use24hr?: boolean;
+  school: AsrSchool;
+  use24hr: boolean;
+  highlightToday: boolean;
+  pattern: boolean;
+  position: TablePosition;
 }
 
-function formatTimeTo12hr(time: string): string {
-  const [hStr, mStr] = time.split(":");
-  let h = parseInt(hStr, 10);
-  h = h % 12 || 12;
-  return `${h}:${mStr}`;
-}
+type Ctx = CanvasRenderingContext2D;
 
 export function renderWallpaper(
   canvas: HTMLCanvasElement,
-  week: WeekData,
-  theme: Theme,
-  options: RenderOptions = {}
+  timetable: Timetable,
+  sky: Sky,
+  format: Format,
+  options: RenderOptions
 ) {
-  const { highlightToday = false, use24hr = true } = options;
-  canvas.width = W;
-  canvas.height = H;
+  // Setting the size also clears the canvas and its state
+  canvas.width = format.width;
+  canvas.height = format.height;
   const ctx = canvas.getContext("2d")!;
 
-  // === BACKGROUND ===
-  if (typeof theme.background === "string") {
-    ctx.fillStyle = theme.background;
-  } else {
-    ctx.fillStyle = createGradient(ctx, theme.background);
+  // Desktops are laid out 1080 units tall and scaled up, so 2K is sharper rather than smaller
+  const scale = format.desktop ? format.height / 1080 : 1;
+  ctx.scale(scale, scale);
+  const w = format.width / scale;
+  const h = format.height / scale;
+
+  drawSky(ctx, sky, w, h);
+  if (options.pattern) drawLattice(ctx, sky, format, options.position, w, h, scale);
+  drawTimetable(ctx, timetable, sky, format, options, w, h);
+}
+
+function drawSky(ctx: Ctx, sky: Sky, w: number, h: number) {
+  const a = (sky.angle * Math.PI) / 180;
+  const reach = (Math.abs(w * Math.sin(a)) + Math.abs(h * Math.cos(a))) / 2;
+  const dx = Math.sin(a) * reach;
+  const dy = Math.cos(a) * reach;
+  const base = ctx.createLinearGradient(w / 2 - dx, h / 2 - dy, w / 2 + dx, h / 2 + dy);
+  sky.stops.forEach((s) => base.addColorStop(s.at, s.color));
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, w, h);
+
+  const { x, y, radius, inner, outer } = sky.glow;
+  const glow = ctx.createRadialGradient(x * w, y * h, 0, x * w, y * h, radius * Math.max(w, h));
+  glow.addColorStop(0, inner);
+  glow.addColorStop(0.45, inner.replace(/[\d.]+\)$/, (v) => `${parseFloat(v) * 0.32})`));
+  glow.addColorStop(1, outer);
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, w, h);
+
+  // A trace of grain hides the banding that smooth gradients show on large screens
+  ctx.fillStyle = ctx.createPattern(grainTile(), "repeat")!;
+  ctx.fillRect(0, 0, w, h);
+}
+
+let grain: HTMLCanvasElement | null = null;
+
+function grainTile(): HTMLCanvasElement {
+  if (grain) return grain;
+  grain = document.createElement("canvas");
+  grain.width = grain.height = 256;
+  const ctx = grain.getContext("2d")!;
+  const image = ctx.createImageData(256, 256);
+  for (let i = 0; i < image.data.length; i += 4) {
+    image.data.fill(Math.random() < 0.5 ? 0 : 255, i, i + 3);
+    image.data[i + 3] = Math.random() * 6;
   }
-  ctx.fillRect(0, 0, W, H);
+  ctx.putImageData(image, 0, 0);
+  return grain;
+}
 
-  // === Subtle decorative elements in upper area ===
-  drawDecoration(ctx, theme);
+// Star-and-cross tiling: eight-pointed stars touching at their tips, leaving crosses between.
+// It fades out toward the timetable so it never competes with the numbers.
+function drawLattice(
+  ctx: Ctx,
+  sky: Sky,
+  format: Format,
+  position: TablePosition,
+  w: number,
+  h: number,
+  scale: number
+) {
+  const layer = document.createElement("canvas");
+  layer.width = format.width;
+  layer.height = format.height;
+  const p = layer.getContext("2d")!;
+  p.scale(scale, scale);
 
-  // === TABLE in lower half ===
-  const dayCount = week.days.length;
-  const tableMargin = 40;
-  const tableX = tableMargin;
-  const tableW = W - tableMargin * 2;
-  const headerHeight = 56;
-  const rowHeight = 68;
-  const tableH = headerHeight + rowHeight * dayCount + 20;
-  const tableY = H - tableH - 420;
+  const cell = format.desktop ? 160 : 180;
+  const outer = cell / 2;
+  const inner = outer * (Math.cos(Math.PI / 4) / Math.cos(Math.PI / 8));
+  p.beginPath();
+  for (let cy = 0; cy <= h + cell; cy += cell) {
+    for (let cx = w / 2 - Math.ceil(w / 2 / cell) * cell; cx <= w + cell; cx += cell) {
+      for (let i = 0; i < 16; i++) {
+        const angle = (i * Math.PI) / 8;
+        const r = i % 2 === 0 ? outer : inner;
+        const x = cx + Math.cos(angle) * r;
+        const y = cy + Math.sin(angle) * r;
+        if (i === 0) p.moveTo(x, y);
+        else p.lineTo(x, y);
+      }
+      p.closePath();
+    }
+  }
+  p.strokeStyle = sky.pattern;
+  p.lineWidth = format.desktop ? 1.25 : 2;
+  p.lineJoin = "round";
+  p.stroke();
 
-  // Table background with rounded corners
-  ctx.save();
-  roundRect(ctx, tableX, tableY, tableW, tableH, 20);
-  ctx.fillStyle = theme.tableBackground;
-  ctx.fill();
-  ctx.restore();
+  const fade = !format.desktop
+    ? p.createLinearGradient(0, 0, 0, h * 0.46)
+    : position === "left"
+      ? p.createLinearGradient(w, 0, w * 0.4, h * 0.5)
+      : position === "right"
+        ? p.createLinearGradient(0, 0, w * 0.6, h * 0.5)
+        : p.createLinearGradient(0, 0, 0, h * 0.7);
+  fade.addColorStop(0, "#000");
+  fade.addColorStop(1, "transparent");
+  p.globalCompositeOperation = "destination-in";
+  p.fillStyle = fade;
+  p.fillRect(0, 0, w, h);
 
-  // Column widths
-  const cols = [
-    { label: "Day", width: 145 },
-    { label: "Fajr", width: 120 },
-    { label: "Rise", width: 120 },
-    { label: "Dhuhr", width: 125 },
-    { label: "Asr", width: 120 },
-    { label: "Mgrb", width: 120 },
-    { label: "Isha", width: 120 },
+  ctx.drawImage(layer, 0, 0, w, h);
+}
+
+interface Column {
+  label: string;
+  note?: string;
+  morning: boolean;
+  time: (day: PrayerTime) => string;
+}
+
+function columnsFor(school: AsrSchool): Column[] {
+  const shafii: Column = { label: "Asr", note: "Shafi\u2019i", morning: false, time: (d) => d.asr };
+  const hanafi: Column = { label: "Asr", note: "Hanafi", morning: false, time: (d) => d.asrHanafi };
+  return [
+    { label: "Fajr", morning: true, time: (d) => d.fajr },
+    { label: "Sunrise", morning: true, time: (d) => d.sunrise },
+    { label: "Dhuhr", morning: false, time: (d) => d.dhuhr },
+    ...(school === "both" ? [shafii, hanafi] : [school === "hanafi" ? hanafi : shafii]),
+    { label: "Maghrib", morning: false, time: (d) => d.maghrib },
+    { label: "Isha", morning: false, time: (d) => d.isha },
   ];
+}
 
-  // Adjust widths to fit
-  const totalColW = cols.reduce((s, c) => s + c.width, 0);
-  const scale = (tableW - 60) / totalColW; // 60 for inner padding
-  cols.forEach((c) => (c.width = Math.floor(c.width * scale)));
+function drawTimetable(
+  ctx: Ctx,
+  timetable: Timetable,
+  sky: Sky,
+  format: Format,
+  options: RenderOptions,
+  w: number,
+  h: number
+) {
+  const { days } = timetable;
+  const { use24hr } = options;
+  const columns = columnsFor(options.school);
+  const month = days.length > 14;
 
-  const innerX = tableX + 30;
-  const innerY = tableY + 14;
+  // Type and spacing: phones are read at 1080 px wide, desktops at 1080 units tall
+  const t = format.desktop
+    ? { pad: 28, title: 60, head: 58, maxRow: 54, maxSize: 23, headSize: 17, noteSize: 13, radius: 20 }
+    : { pad: 32, title: 80, head: 84, maxRow: 70, maxSize: 31, headSize: 25, noteSize: 19, radius: 32 };
 
-  // === HEADER ROW ===
-  ctx.save();
-  roundRect(ctx, innerX - 10, innerY, tableW - 40, headerHeight, 12);
-  ctx.fillStyle = theme.headerColor;
+  // Keep clear of the clock and shortcuts on phones, and of menu bars, docks and taskbars on desktops
+  const area = format.desktop ? { top: 52, bottom: h - 92 } : { top: 610, bottom: 1990 };
+  const chrome = t.title + t.head + t.pad * 1.25;
+  const rowH = Math.min(t.maxRow, (area.bottom - area.top - chrome) / days.length);
+  const size = Math.min(t.maxSize, rowH * 0.64);
+
+  const width = format.desktop ? (options.school === "both" ? 940 : 840) : w - 72;
+  const height = chrome + rowH * days.length;
+  const margin = 88;
+  const x = !format.desktop || options.position === "center"
+    ? (w - width) / 2
+    : options.position === "left"
+      ? margin
+      : w - margin - width;
+  const y = format.desktop
+    ? area.top + (area.bottom - area.top - height) / 2
+    : area.bottom - height;
+
+  ctx.fillStyle = sky.panel;
+  ctx.beginPath();
+  ctx.roundRect(x, y, width, height, t.radius);
   ctx.fill();
-  ctx.restore();
 
-  const headerFontSize = 26;
-  const dayFontSize = 24;
-  const timeFontSize = 26;
-
-  ctx.font = `600 ${headerFontSize}px ${FONT}`;
-  ctx.fillStyle = theme.headerTextColor;
-  ctx.textAlign = "center";
+  const left = x + t.pad;
+  const right = x + width - t.pad;
+  const dayW = size * 6.1;
+  const colW = (right - left - dayW) / columns.length;
+  const colX = (i: number) => left + dayW + colW * (i + 0.5);
   ctx.textBaseline = "middle";
 
-  let colX = innerX;
-  cols.forEach((col) => {
-    ctx.fillText(col.label, colX + col.width / 2, innerY + headerHeight / 2);
-    colX += col.width;
+  // Title row: the dates and the place these times belong to
+  const titleY = y + t.pad * 0.5 + t.title / 2;
+  ctx.font = font(600, t.headSize * 1.3);
+  ctx.fillStyle = sky.text;
+  ctx.textAlign = "left";
+  const title = formatRange(timetable);
+  ctx.fillText(title, left, titleY);
+  const room = right - left - ctx.measureText(title).width - t.pad;
+  ctx.font = font(500, t.headSize * 1.1);
+  ctx.fillStyle = sky.muted;
+  ctx.textAlign = "right";
+  ctx.fillText(ellipsis(ctx, timetable.city, room), right, titleY);
+
+  // Column heads. In 12-hour time the note says AM or PM for the whole column when that holds.
+  const headY = y + t.pad * 0.5 + t.title + t.head * 0.42;
+  const isAm = (time: string) => Number(time.slice(0, 2)) < 12;
+  const uniform = columns.map((c) => days.every((d) => isAm(c.time(d)) === c.morning));
+  ctx.textAlign = "center";
+  columns.forEach((c, i) => {
+    const half = !use24hr && uniform[i] ? (c.morning ? "AM" : "PM") : null;
+    const note = c.note && half ? `${c.note} ${half}` : (c.note ?? half);
+    const offset = t.noteSize * 0.66;
+    ctx.font = font(600, t.headSize);
+    ctx.fillStyle = sky.accent;
+    ctx.fillText(c.label, colX(i), headY - (note ? offset : 0));
+    if (note) {
+      ctx.font = font(500, t.noteSize);
+      ctx.fillStyle = sky.muted;
+      ctx.fillText(note, colX(i), headY + offset + 2);
+    }
   });
 
-  // === AM/PM group labels & separator (12hr mode) ===
-  if (!use24hr) {
-    // Vertical separator line between Rise and Dhuhr columns
-    const sepX = innerX + cols[0].width + cols[1].width + cols[2].width;
-    ctx.save();
-    ctx.strokeStyle = theme.accentColor;
-    ctx.globalAlpha = 0.25;
-    ctx.lineWidth = 2;
-    ctx.setLineDash([6, 4]);
-    ctx.beginPath();
-    ctx.moveTo(sepX, innerY + headerHeight + 12);
-    ctx.lineTo(sepX, innerY + headerHeight + 8 + rowHeight * dayCount - 4);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.restore();
+  const rowsY = y + t.pad * 0.5 + t.title + t.head;
+  const today = dateKey(new Date());
 
-    // AM label above Fajr-Rise group
-    const amCenterX = innerX + cols[0].width + (cols[1].width + cols[2].width) / 2;
-    ctx.save();
-    ctx.font = `700 16px ${FONT}`;
-    ctx.fillStyle = theme.accentColor;
-    ctx.globalAlpha = 0.5;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "bottom";
-    ctx.fillText("AM", amCenterX, innerY - 4);
-    ctx.restore();
+  days.forEach((day, i) => {
+    const top = rowsY + i * rowH;
+    const mid = top + rowH / 2;
+    const date = parseDateKey(day.date);
+    const isToday = options.highlightToday && day.date === today;
 
-    // PM label above Dhuhr-Isha group
-    const pmCenterX = sepX + (cols[3].width + cols[4].width + cols[5].width + cols[6].width) / 2;
-    ctx.save();
-    ctx.font = `700 16px ${FONT}`;
-    ctx.fillStyle = theme.accentColor;
-    ctx.globalAlpha = 0.5;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "bottom";
-    ctx.fillText("PM", pmCenterX, innerY - 4);
-    ctx.restore();
-  }
-
-  // === DATA ROWS ===
-  const today = new Date();
-  const dataY = innerY + headerHeight + 8;
-  const fmt = (t: string) => use24hr ? t : formatTimeTo12hr(t);
-
-  week.days.forEach((day, i) => {
-    const rowY = dataY + i * rowHeight;
-    const dayDate = parseDate(day.date);
-    const isToday = highlightToday && isSameDay(dayDate, today);
-
-    // Alternating row background (disabled when highlight today is on)
-    if (!highlightToday && i % 2 === 1) {
-      ctx.save();
-      roundRect(ctx, innerX - 10, rowY, tableW - 40, rowHeight - 4, 10);
-      ctx.fillStyle = theme.gridColor;
-      ctx.fill();
-      ctx.restore();
+    // A month only needs a rule where each week starts
+    if (i === 0 || !month || date.getDay() === 1) {
+      ctx.fillStyle = sky.line;
+      ctx.fillRect(left, top - 0.75, right - left, 1.5);
     }
-
-    // Highlight current day (when enabled)
     if (isToday) {
-      ctx.save();
-      roundRect(ctx, innerX - 10, rowY, tableW - 40, rowHeight - 4, 10);
-      ctx.fillStyle = theme.highlightColor;
+      ctx.fillStyle = sky.accent;
+      ctx.beginPath();
+      ctx.roundRect(left - t.pad * 0.5, top + 1, right - left + t.pad, rowH - 2, Math.min(12, rowH / 3));
       ctx.fill();
-
-      // Accent bar on left
-      roundRect(ctx, innerX - 10, rowY + 2, 4, rowHeight - 8, 2);
-      ctx.fillStyle = theme.accentColor;
-      ctx.fill();
-      ctx.restore();
     }
 
-    ctx.fillStyle = isToday ? theme.highlightTextColor : theme.textColor;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+    ctx.font = font(isToday ? 600 : 500, size * 0.9);
+    ctx.fillStyle = isToday ? sky.onAccent : sky.muted;
+    ctx.fillText(day.day, left, mid);
+    ctx.fillStyle = isToday ? sky.onAccent : sky.text;
+    const [dayNumber, monthName] = formatShortDate(date).split(" ");
+    ctx.fillText(monthName, left + size * 3.8, mid);
+    ctx.textAlign = "right";
+    ctx.fillText(dayNumber, left + size * 3.55, mid);
 
-    const textY = rowY + (rowHeight - 4) / 2;
-
-    // Day + Date column
-    colX = innerX;
-    ctx.font = isToday ? `700 ${dayFontSize}px ${FONT}` : `500 ${dayFontSize}px ${FONT}`;
-    const dayLabel = `${day.day} ${formatShortDate(dayDate)}`;
-    ctx.fillText(dayLabel, colX + cols[0].width / 2, textY);
-
-    // Prayer times
-    ctx.font = isToday ? `600 ${timeFontSize}px ${FONT}` : `400 ${timeFontSize}px ${FONT}`;
-    const times = [
-      fmt(day.fajr),
-      fmt(day.sunrise),
-      fmt(day.dhuhr),
-      fmt(day.asr),
-      fmt(day.maghrib),
-      fmt(day.isha),
-    ];
-
-    colX = innerX + cols[0].width;
-    times.forEach((time, ti) => {
-      ctx.fillText(time, colX + cols[ti + 1].width / 2, textY);
-      colX += cols[ti + 1].width;
+    ctx.font = font(isToday ? 700 : 500, size);
+    columns.forEach((c, ci) => {
+      const time = c.time(day);
+      const suffix = !use24hr && !uniform[ci] ? (isAm(time) ? " am" : " pm") : "";
+      drawTime(ctx, formatTime(time, use24hr) + suffix, colX(ci), mid);
     });
   });
+}
 
-  // === Week label above table ===
-  const weekStartStr = formatShortDate(week.startDate);
-  const weekEndStr = formatShortDate(week.endDate);
-  ctx.font = `500 28px ${FONT}`;
-  ctx.fillStyle = theme.accentColor;
+// Digits get equal cells so times line up down the column
+function drawTime(ctx: Ctx, text: string, center: number, y: number) {
+  const cell = ctx.measureText("0").width;
+  const widths = [...text].map((ch) => (/\d/.test(ch) ? cell : ctx.measureText(ch).width));
+  let x = center - widths.reduce((sum, v) => sum + v, 0) / 2;
   ctx.textAlign = "center";
-  ctx.textBaseline = "bottom";
-  ctx.fillText(
-    `${weekStartStr} - ${weekEndStr}`,
-    W / 2,
-    tableY - 16
-  );
+  [...text].forEach((ch, i) => {
+    ctx.fillText(ch, x + widths[i] / 2, y);
+    x += widths[i];
+  });
 }
 
-function drawDecoration(ctx: CanvasRenderingContext2D, theme: Theme) {
-  ctx.save();
-  const color = theme.accentColor;
-
-  // === CRESCENT MOON + STAR icon (top center) ===
-  ctx.globalAlpha = 0.07;
-  ctx.fillStyle = color;
-  ctx.font = "220px serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText("\u262A", W / 2, H * 0.18);
-
-  // === STARS scattered ===
-  ctx.globalAlpha = 0.06;
-  const stars = [
-    { x: 160, y: 120, s: 14 },
-    { x: 920, y: 100, s: 12 },
-    { x: 780, y: 200, s: 10 },
-    { x: 120, y: 320, s: 8 },
-    { x: 960, y: 350, s: 11 },
-    { x: 300, y: 180, s: 9 },
-    { x: 700, y: 130, s: 13 },
-    { x: 480, y: 80, s: 7 },
-    { x: 850, y: 450, s: 9 },
-    { x: 200, y: 500, s: 10 },
-    { x: 540, y: 380, s: 6 },
-    { x: 400, y: 280, s: 8 },
-  ];
-  stars.forEach(({ x, y, s }) => drawStar(ctx, x, y, s, color));
-
-  // === HANGING LANTERNS (ornate, solid fill, bigger) ===
-  ctx.globalAlpha = 0.05;
-  drawLantern(ctx, W * 0.22, 40, 1.1, color);
-  ctx.globalAlpha = 0.05;
-  drawLantern(ctx, W * 0.78, 25, 0.9, color);
-  ctx.globalAlpha = 0.04;
-  drawLantern(ctx, W * 0.5, 5, 0.7, color);
-
-  ctx.globalAlpha = 1;
-  ctx.restore();
+function ellipsis(ctx: Ctx, text: string, room: number): string {
+  if (ctx.measureText(text).width <= room) return text;
+  let cut = text;
+  while (cut && ctx.measureText(`${cut}…`).width > room) cut = cut.slice(0, -1);
+  return `${cut.trimEnd()}…`;
 }
 
-function drawStar(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  size: number,
-  color: string
-) {
-  ctx.save();
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  for (let i = 0; i < 8; i++) {
-    const angle = (i * Math.PI) / 4;
-    const r = i % 2 === 0 ? size : size * 0.4;
-    const x = cx + Math.cos(angle - Math.PI / 2) * r;
-    const y = cy + Math.sin(angle - Math.PI / 2) * r;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-}
-
-function drawLantern(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  topY: number,
-  scale: number,
-  color: string
-) {
-  ctx.save();
-  ctx.fillStyle = color;
-  ctx.strokeStyle = color;
-
-  const s = scale;
-
-  // Chain
-  ctx.beginPath();
-  ctx.moveTo(cx, topY);
-  ctx.lineTo(cx, topY + 100 * s);
-  ctx.lineWidth = 1.5 * s;
-  ctx.stroke();
-
-  const lampTop = topY + 100 * s;
-
-  // Top cap
-  ctx.beginPath();
-  ctx.moveTo(cx - 14 * s, lampTop);
-  ctx.lineTo(cx + 14 * s, lampTop);
-  ctx.lineTo(cx + 10 * s, lampTop + 10 * s);
-  ctx.lineTo(cx - 10 * s, lampTop + 10 * s);
-  ctx.closePath();
-  ctx.fill();
-
-  // Lamp body (ornate solid shape — no cutouts)
-  ctx.beginPath();
-  ctx.moveTo(cx - 10 * s, lampTop + 10 * s);
-  ctx.quadraticCurveTo(cx - 32 * s, lampTop + 40 * s, cx - 26 * s, lampTop + 70 * s);
-  ctx.quadraticCurveTo(cx - 18 * s, lampTop + 88 * s, cx - 24 * s, lampTop + 105 * s);
-  ctx.quadraticCurveTo(cx - 28 * s, lampTop + 128 * s, cx, lampTop + 140 * s);
-  ctx.quadraticCurveTo(cx + 28 * s, lampTop + 128 * s, cx + 24 * s, lampTop + 105 * s);
-  ctx.quadraticCurveTo(cx + 18 * s, lampTop + 88 * s, cx + 26 * s, lampTop + 70 * s);
-  ctx.quadraticCurveTo(cx + 32 * s, lampTop + 40 * s, cx + 10 * s, lampTop + 10 * s);
-  ctx.closePath();
-  ctx.fill();
-
-  // Small dot at bottom
-  ctx.beginPath();
-  ctx.arc(cx, lampTop + 148 * s, 4 * s, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.restore();
-}
-
-export function downloadCanvas(canvas: HTMLCanvasElement, filename: string) {
+export async function downloadCanvas(canvas: HTMLCanvasElement, filename: string) {
+  const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png"));
+  if (!blob) throw new Error("The browser couldn't create the image.");
   const link = document.createElement("a");
   link.download = filename;
-  link.href = canvas.toDataURL("image/png");
+  link.href = URL.createObjectURL(blob);
   link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
 }

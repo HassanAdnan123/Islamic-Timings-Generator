@@ -7,27 +7,16 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.ico'],
+      workbox: { globPatterns: ['**/*.{js,css,html,svg,woff2}'] },
       manifest: {
         name: 'Prayer Times Wallpaper',
         short_name: 'Prayer Times',
-        description: 'Generate beautiful prayer times wallpapers for your phone lockscreen',
-        theme_color: '#0a0a0f',
-        background_color: '#0a0a0f',
+        description: 'Generate prayer times wallpapers for your phone, Mac or PC',
+        theme_color: '#2a1a33',
+        background_color: '#2a1a33',
         display: 'standalone',
-        orientation: 'portrait',
         icons: [
-          {
-            src: 'pwa-192x192.png',
-            sizes: '192x192',
-            type: 'image/png',
-          },
-          {
-            src: 'pwa-512x512.png',
-            sizes: '512x512',
-            type: 'image/png',
-            purpose: 'any maskable',
-          },
+          { src: 'favicon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' },
         ],
       },
     }),

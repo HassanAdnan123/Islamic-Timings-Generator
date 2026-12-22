@@ -1,87 +1,63 @@
 import type { PrayerTime } from "./types";
 
 const BASE_URL = "https://api.aladhan.com/v1";
-
-interface AladhanTimings {
-  Fajr: string;
-  Sunrise: string;
-  Dhuhr: string;
-  Asr: string;
-  Maghrib: string;
-  Isha: string;
-}
+const SCHOOL = { shafii: 0, hanafi: 1 } as const;
 
 interface AladhanDay {
-  timings: AladhanTimings;
-  date: {
-    readable: string;
-    gregorian: {
-      date: string; // "DD-MM-YYYY"
-      weekday: { en: string };
-      day: string;
-      month: { number: number; en: string };
-      year: string;
-    };
-  };
+  timings: Record<"Fajr" | "Sunrise" | "Dhuhr" | "Asr" | "Maghrib" | "Isha", string>;
+  date: { gregorian: { date: string; weekday: { en: string } } };
 }
 
-function formatTime(time: string): string {
-  // Aladhan returns "HH:MM (TZ)" - strip the timezone part
-  return time.replace(/\s*\(.*\)/, "");
+// Aladhan returns "HH:MM (TZ)"
+const clock = (time: string) => time.replace(/\s*\(.*\)/, "");
+
+async function fetchCalendar(
+  city: string,
+  country: string,
+  year: number,
+  month: number,
+  school: number
+): Promise<AladhanDay[]> {
+  const query = new URLSearchParams({ city, country, method: "1", school: String(school) });
+  const response = await fetch(`${BASE_URL}/calendarByCity/${year}/${month}?${query}`);
+  // The service answers an unknown city with the same 5xx it uses when it is down
+  if (!response.ok) {
+    throw new Error(`Couldn't get times for ${city}, ${country}. Check the spelling, or try again in a moment.`);
+  }
+  const json = await response.json();
+  if (json.code !== 200 || !Array.isArray(json.data)) {
+    throw new Error("The prayer times service sent an unexpected reply. Try again in a moment.");
+  }
+  return json.data;
 }
 
-function mapDay(day: AladhanDay): PrayerTime {
-  return {
-    date: day.date.gregorian.date,
-    day: day.date.gregorian.weekday.en.slice(0, 3), // "Mon", "Tue", etc.
-    fajr: formatTime(day.timings.Fajr),
-    sunrise: formatTime(day.timings.Sunrise),
-    dhuhr: formatTime(day.timings.Dhuhr),
-    asr: formatTime(day.timings.Asr),
-    maghrib: formatTime(day.timings.Maghrib),
-    isha: formatTime(day.timings.Isha),
-  };
-}
-
+// The two schools differ only in Asr, so both are fetched and stored together.
+// Switching school is then instant and works offline.
 export async function fetchMonthPrayerTimes(
   city: string,
   country: string,
   year: number,
   month: number
 ): Promise<PrayerTime[]> {
-  const url = `${BASE_URL}/calendarByCity/${year}/${month}?city=${encodeURIComponent(city)}&country=${encodeURIComponent(country)}&method=1`;
+  const [standard, hanafi] = await Promise.all([
+    fetchCalendar(city, country, year, month, SCHOOL.shafii),
+    fetchCalendar(city, country, year, month, SCHOOL.hanafi),
+  ]);
+  const hanafiAsr = new Map(hanafi.map((d) => [d.date.gregorian.date, clock(d.timings.Asr)]));
 
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`Failed to fetch prayer times: ${response.statusText}`);
-  }
-
-  const json = await response.json();
-  if (json.code !== 200 || !json.data) {
-    throw new Error("Invalid response from Aladhan API");
-  }
-
-  return (json.data as AladhanDay[]).map(mapDay);
-}
-
-export async function fetchYearPrayerTimes(
-  city: string,
-  country: string,
-  year: number,
-  onProgress?: (completed: number, total: number) => void
-): Promise<PrayerTime[]> {
-  const months = Array.from({ length: 12 }, (_, i) => i + 1);
-  const allDays: PrayerTime[] = [];
-
-  // Fetch in batches of 3 to avoid overwhelming the API
-  for (let i = 0; i < months.length; i += 3) {
-    const batch = months.slice(i, i + 3);
-    const results = await Promise.all(
-      batch.map((m) => fetchMonthPrayerTimes(city, country, year, m))
-    );
-    results.forEach((days) => allDays.push(...days));
-    onProgress?.(Math.min(i + 3, 12), 12);
-  }
-
-  return allDays;
+  return standard.map(({ timings, date }) => {
+    const asrHanafi = hanafiAsr.get(date.gregorian.date);
+    if (!asrHanafi) throw new Error("Hanafi Asr times are missing for this month. Try again.");
+    return {
+      date: date.gregorian.date,
+      day: date.gregorian.weekday.en.slice(0, 3),
+      fajr: clock(timings.Fajr),
+      sunrise: clock(timings.Sunrise),
+      dhuhr: clock(timings.Dhuhr),
+      asr: clock(timings.Asr),
+      asrHanafi,
+      maghrib: clock(timings.Maghrib),
+      isha: clock(timings.Isha),
+    };
+  });
 }

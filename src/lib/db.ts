@@ -1,81 +1,50 @@
 import { openDB, type IDBPDatabase } from "idb";
-import type { PrayerTime, CachedMonth } from "./types";
+import { fetchMonthPrayerTimes } from "./api";
+import type { PrayerTime } from "./types";
 
 const DB_NAME = "prayer-times-db";
-const DB_VERSION = 1;
+const DB_VERSION = 2; // v2: records hold both Asr times and are keyed by country too
 const STORE_NAME = "monthly-data";
 
-async function getDB(): Promise<IDBPDatabase> {
-  return openDB(DB_NAME, DB_VERSION, {
+let dbPromise: Promise<IDBPDatabase> | null = null;
+
+function getDB(): Promise<IDBPDatabase> {
+  dbPromise ??= openDB(DB_NAME, DB_VERSION, {
     upgrade(db) {
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME, { keyPath: "key" });
-      }
+      // Only a cache of public data: older records are simply fetched again.
+      if (db.objectStoreNames.contains(STORE_NAME)) db.deleteObjectStore(STORE_NAME);
+      db.createObjectStore(STORE_NAME, { keyPath: "key" });
+    },
+    blocking(_current, _next, event) {
+      (event.target as IDBDatabase).close();
+      dbPromise = null;
     },
   });
+  return dbPromise;
 }
 
-function makeKey(city: string, year: number, month: number): string {
-  return `${city.toLowerCase()}-${year}-${month}`;
-}
+const inFlight = new Map<string, Promise<PrayerTime[]>>();
 
-export async function getCachedMonth(
-  city: string,
-  year: number,
-  month: number
-): Promise<PrayerTime[] | null> {
-  const db = await getDB();
-  const record = await db.get(STORE_NAME, makeKey(city, year, month));
-  return record ? record.data : null;
-}
-
-export async function cacheMonth(
+// One month, from the cache when possible, otherwise from the API.
+export function loadMonth(
   city: string,
   country: string,
   year: number,
-  month: number,
-  data: PrayerTime[]
-): Promise<void> {
-  const db = await getDB();
-  const entry: CachedMonth & { key: string } = {
-    key: makeKey(city, year, month),
-    city,
-    country,
-    year,
-    month,
-    data,
-  };
-  await db.put(STORE_NAME, entry);
-}
-
-export async function isYearCached(
-  city: string,
-  year: number
-): Promise<boolean> {
-  const db = await getDB();
-  for (let m = 1; m <= 12; m++) {
-    const record = await db.get(STORE_NAME, makeKey(city, year, m));
-    if (!record) return false;
-  }
-  return true;
-}
-
-export async function getFullYear(
-  city: string,
-  year: number
+  month: number
 ): Promise<PrayerTime[]> {
-  const db = await getDB();
-  const allDays: PrayerTime[] = [];
-  for (let m = 1; m <= 12; m++) {
-    const record = await db.get(STORE_NAME, makeKey(city, year, m));
-    if (record) {
-      allDays.push(...record.data);
-    }
-  }
-  return allDays;
-}
+  const key = `${city}|${country}|${year}-${month}`.toLowerCase();
+  const pending = inFlight.get(key);
+  if (pending) return pending;
 
-export async function clearCache(): Promise<void> {
-  const db = await getDB();
-  await db.clear(STORE_NAME);
+  const request = (async () => {
+    const db = await getDB();
+    const record = await db.get(STORE_NAME, key);
+    if (record) return record.data as PrayerTime[];
+    const data = await fetchMonthPrayerTimes(city, country, year, month);
+    await db.put(STORE_NAME, { key, data });
+    return data;
+  })().finally(() => inFlight.delete(key));
+
+  inFlight.set(key, request);
+  return request;
 }
